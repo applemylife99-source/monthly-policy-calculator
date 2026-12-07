@@ -118,11 +118,25 @@ for(const a of [31,32,33,34,51,52,53,54,71,72,73,74,91,92,93,94]){const original
 `);MORTALITY_TABLES.tw6[a]=original[a];}
 function rateFor(p,y){let r=0;for(const k of Object.keys(p.monthlyRates).map(Number).sort((a,b)=>a-b))if(y>=k)r=p.monthlyRates[k];return r;}
 function ratio(p,a){return p.deathBenefitRatios.find(b=>a<=b[0])[1];}
+// Market scenarios (policy tab only). Non-optimistic scenarios move NAV and dividend per unit together each year, keeping yield constant.
+const MARKET_SCENARIOS = {
+ optimistic: { name: '樂觀', trend: 0, note: '淨值與每單位配息維持目前水準' },
+ flat: { name: '持平', trend: -3, note: '淨值與每單位配息每年同步 −3%' },
+ conservative: { name: '保守', trend: -6, note: '淨值與每單位配息每年同步 −6%' },
+};
+function scenarioText(scenario, navTrendPct) {
+ const s = MARKET_SCENARIOS[scenario] || MARKET_SCENARIOS.optimistic;
+ if (scenario === 'optimistic' || !MARKET_SCENARIOS[scenario]) return s.name + '情境：' + s.note;
+ const t = Number(navTrendPct) || 0;
+ return s.name + '情境：淨值與每單位配息每年同步 ' + (t > 0 ? '+' : t < 0 ? '−' : '') + Math.abs(t) + '%';
+}
 // Policy-only settings never change financing projections.
 function policyOptions(c) {
  const policy = !c.mode || c.mode === 'policy';
+ const scenario = policy && MARKET_SCENARIOS[c.scenario] ? c.scenario : 'optimistic';
  return { accumulationMonths: policy ? Math.max(0, Math.min(120, Math.trunc(Number(c.accumulationMonths) || 0))) : 0,
-  customAllocation: policy && c.distributionMode === 'allocation' };
+  customAllocation: policy && c.distributionMode === 'allocation',
+  scenario, navTrend: scenario === 'optimistic' ? 0 : Math.max(-20, Math.min(10, Number(c.navTrend) || 0)) / 100 };
 }
 function project(c, override) {
  const p=products[c.product],capital=c.capital*10000,shock=override??c.shock/100,
@@ -135,8 +149,8 @@ function project(c, override) {
  let rows=[],firstAccount=null,firstTotal=null;
  const limit=Math.min(360,(111-c.age)*12);
  for(let m=1;m<=limit;m++) {
-  const y=Math.floor((m-1)/12)+1,age=c.age+y-1,level=m>=c.shockMonth?1+shock:1,pn=pf.nav*level,gn=gf.nav*level;
-  const d=u*pf.div*(1+c.divChange/100),g=v*gf.div*(1+c.divChange/100),accumulating=m<=options.accumulationMonths;
+  const y=Math.floor((m-1)/12)+1,age=c.age+y-1,level=m>=c.shockMonth?1+shock:1,trend=Math.pow(1+options.navTrend,(m-1)/12),pn=pf.nav*level*trend,gn=gf.nav*level*trend;
+  const d=u*pf.div*(1+c.divChange/100)*trend,g=v*gf.div*(1+c.divChange/100)*trend,accumulating=m<=options.accumulationMonths;
   const cash=accumulating?0:fixed?Math.min(d,c.monthCash/fx):d*(p.mode==='dual'?1:fraction);
   const reinvested=(Math.max(0,d-cash)+g)*fx;
   u+=Math.max(0,d-cash)/pn;v+=g/gn;
